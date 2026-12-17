@@ -62,6 +62,17 @@ const celebratedBirthdayKeys = new Set();
 const reducedMotion =
 window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+const WEATHER_REFRESH_MS = 10 * 60 * 1000;
+let lastWeatherRefresh = 0;
+
+// Only touch the text when it changes, so screen readers
+// don't re-announce live regions every second.
+function setText(element, text) {
+if (element && element.textContent !== text) {
+element.textContent = text;
+}
+}
+
 function partsToObject(parts) {
 const values = {};
 
@@ -886,8 +897,10 @@ time,
 weatherState.get(friend.id) ?? null
 );
 
-summary.textContent =
-`${friend.mascot} It’s ${period.summary} in ${friend.city}.`;
+setText(
+summary,
+`${friend.mascot} It’s ${period.summary} in ${friend.city}.`
+);
 }
 
 const groups = new Map();
@@ -908,15 +921,16 @@ const dateBridge = document.querySelector(".date-bridge");
 
 if (groups.size === 1) {
 const onlyGroup = Array.from(groups.values())[0];
-dateBridge.textContent =
-`All three places are on ${onlyGroup.displayDate}.`;
+setText(
+dateBridge,
+`All three places are on ${onlyGroup.displayDate}.`
+);
 } else {
 const orderedGroups =
 Array.from(groups.entries())
 .sort(([dateA], [dateB]) => dateA.localeCompare(dateB));
 
-dateBridge.textContent =
-orderedGroups
+setText(dateBridge, orderedGroups
 .map(([, group]) => {
 const cityText =
 group.cities.length === 1
@@ -925,7 +939,7 @@ group.cities.length === 1
 
 return `${cityText}: ${group.weekday}`;
 })
-.join(" · ");
+.join(" · "));
 }
 
 const now = new Date();
@@ -937,8 +951,10 @@ getTimeZoneOffsetMinutes(friend.timeZone, now)
 
 const spread = Math.max(...offsets) - Math.min(...offsets);
 
-document.querySelector(".time-span").textContent =
-`The three clocks currently span ${formatSpanMinutes(spread)}.`;
+setText(
+document.querySelector(".time-span"),
+`The three clocks currently span ${formatSpanMinutes(spread)}.`
+);
 }
 
 function updateAllClocks() {
@@ -947,6 +963,8 @@ updateBetweenUs();
 }
 
 function refreshAllWeather() {
+lastWeatherRefresh = Date.now();
+
 for (const clockCard of clockCards) {
 const friend = friends[clockCard.dataset.friend];
 
@@ -958,9 +976,28 @@ fetchWeather(friend, clockCard);
 
 clockCards.forEach(createClockMarkers);
 
+// Tick just after each real second begins, so the seconds
+// never skip a number or lag behind.
+function tick() {
 updateAllClocks();
+window.setTimeout(tick, 1000 - (Date.now() % 1000) + 10);
+}
+
+tick();
 refreshAllWeather();
 
-window.setInterval(updateAllClocks, 1000);
-window.setInterval(refreshAllWeather, 10 * 60 * 1000);
+window.setInterval(refreshAllWeather, WEATHER_REFRESH_MS);
+
+// Timers stall while a laptop sleeps, so catch up on wake.
+document.addEventListener("visibilitychange", () => {
+if (document.visibilityState !== "visible") {
+return;
+}
+
+updateAllClocks();
+
+if (Date.now() - lastWeatherRefresh >= WEATHER_REFRESH_MS) {
+refreshAllWeather();
+}
+});
 });
